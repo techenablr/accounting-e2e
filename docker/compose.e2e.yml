@@ -1,0 +1,109 @@
+# =============================================================================
+# Kompta — isolated E2E stack
+# =============================================================================
+# A throw-away stack dedicated to Playwright runs. It never touches the
+# accounting-infra stack (different project name, ports, and no persistent volume).
+#
+#   npm run stack:up     → build + start (fresh database every time)
+#   npm run stack:down   → stop and remove everything
+#
+# Exposed on the host:
+#   4300  — Angular SPA (nginx) which also proxies /api → backend
+#   5350  — .NET API direct (debug only)
+#   55432 — PostgreSQL (used by the test harness to read sign-up OTP codes)
+#
+# All external integrations are mocked or disabled: payments (Mock provider),
+# PawaPay, e-mail (Resend without API key → send fails silently, OTP stays in DB),
+# FNE, GenAI workers; Azure Storage is served by Azurite.
+# The values below are TEST-ONLY throw-away values, never reuse them elsewhere.
+# =============================================================================
+
+name: accounting-e2e
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: e2e
+      POSTGRES_PASSWORD: e2e_password
+      POSTGRES_DB: postgres
+    ports:
+      - "${E2E_DB_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U e2e"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+    tmpfs:
+      - /data
+
+  backend:
+    build:
+      context: ${MIDDLEWARE_REPO:-../../../source/repos/accounting-middleware}/Accounting
+      dockerfile: Accounting/Src/Presentation/Accounting.WebApi/Dockerfile
+    image: accounting-e2e/api:local
+    ports:
+      - "${E2E_API_PORT:-5350}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: E2E
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ASPNETCORE_URLS: "http://+:8080"
+      UseInMemoryDatabase: "false"
+      ConnectionStrings__DefaultConnection: "Database=accounting;Host=postgres;Port=5432;Username=e2e;Password=e2e_password;Trust Server Certificate=true"
+      ConnectionStrings__IdentityConnection: "Database=identity;Host=postgres;Port=5432;Username=e2e;Password=e2e_password;Trust Server Certificate=true"
+      ConnectionStrings__FileManagerConnection: "Database=filemanager;Host=postgres;Port=5432;Username=e2e;Password=e2e_password;Trust Server Certificate=true"
+      JwtSettings__Key: "e2e-only-jwt-signing-key-0123456789abcdef"
+      JwtSettings__Issuer: "KomptaE2E"
+      JwtSettings__Audience: "KomptaE2E"
+      JwtSettings__DurationInMinutes: "240"
+      PaymentGatewayConfig__DefaultProvider: "Mock"
+      PaymentGatewayConfig__Stripe__ApiKey: ""
+      PaymentGatewayConfig__Stripe__PublishableKey: ""
+      PaymentGatewayConfig__Stripe__WebhookSecret: ""
+      PaymentGatewayConfig__Stripe__CallbackUrl: "http://localhost:4300"
+      PaymentGatewayConfig__PawaPay__Enabled: "false"
+      PaymentGatewayConfig__PawaPay__ApiToken: ""
+      ResendSettings__ApiKey: ""
+      ResendSettings__FromEmail: "e2e@example.invalid"
+      ResendSettings__FromName: "Kompta E2E"
+      FneCiSettings__BaseUrl: "http://127.0.0.1:9/"
+      FneCiSettings__ApiToken: ""
+      GenAi__EmbeddingWorker__Enabled: "false"
+      # Azurite well-known development account (public emulator key, not a secret)
+      AzureStorage__ConnectionString: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;"
+      AzureStorage__ServiceUri: ""
+      AzureStorage__ContainerName: "public-assets"
+      uicallbackUrls__urlUserInvite: "http://localhost:4300"
+      OTEL_SDK_DISABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      azurite:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && grep -q Healthy <&3'"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ${FRONTEND_REPO:-../../accounting-frontend}
+      dockerfile: Dockerfile
+    image: accounting-e2e/web:local
+    environment:
+      API_UPSTREAM: http://backend:8080
+      DISABLE_PREVIEW_FEATURES: "false"
+    ports:
+      - "${E2E_WEB_PORT:-4300}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true

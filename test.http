@@ -1,0 +1,29 @@
+curl 'https://melanie-plectognathic-hungrily.ngrok-free.dev/api/v1/webhook/pawapay' \
+  -X POST \
+  -H 'Accept-Encoding: gzip, deflate, x-gzip' \
+  -H 'Connection: keep-alive' \
+  -H 'Content-Type: application/json' \
+  -H 'User-Agent: Apache-HttpClient/5.6.4 (Java/17.0.21)' \
+  -H 'X-Forwarded-For: 3.64.89.224' \
+  -H 'X-Forwarded-Host: melanie-plectognathic-hungrily.ngrok-free.dev' \
+  -H 'X-Forwarded-Proto: https' \
+  --data-raw '{
+  "amount" : "10000.0000",
+  "country" : "CIV",
+  "created" : "2026-11-27T20:59:48Z",
+  "currency" : "XOF",
+  "customerMessage" : "Deposit",
+  "depositId" : "ce4acafe-153a-4402-8a50-799c2204ca01",
+  "metadata" : {
+    "paymentReference" : "PP-3-a544b70176764963ab9d120ec091726b"
+  },
+  "payer" : {
+    "accountDetails" : {
+      "phoneNumber" : "2250503456789",
+      "provider" : "ORANGE_CIV"
+    },
+    "type" : "MMO"
+  },
+  "providerTransactionId" : "562aefdf-25bb-49c2-861c-16cec404fcf5",
+  "status" : "COMPLETED"
+}'

@@ -1,0 +1,42 @@
+{
+  "name": "accounting-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end Playwright tests for Kompta (accounting-frontend + accounting-middleware)",
+  "scripts": {
+    "test": "playwright test",
+    "test:critical": "cross-env SUITE=critical playwright test",
+    "test:full": "cross-env SUITE=full playwright test",
+    "test:suite": "node scripts/run-suite.mjs",
+    "test:chromium": "playwright test --project=chromium",
+    "test:firefox": "playwright test --project=firefox",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report",
+    "codegen": "playwright codegen http://localhost:4300",
+    "suites": "node scripts/run-suite.mjs --list",
+    "stack:build": "docker compose -f docker/compose.e2e.yml build",
+    "stack:up": "docker compose -f docker/compose.e2e.yml up -d --build --wait",
+    "stack:down": "docker compose -f docker/compose.e2e.yml down -v",
+    "stack:logs": "docker compose -f docker/compose.e2e.yml logs -f backend",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@faker-js/faker": "^10.6.0",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "cross-env": "^10.1.0",
+    "dotenv": "^18.0.10",
+    "eslint": "^10.16.0",
+    "eslint-plugin-playwright": "^2.12.2",
+    "pg": "^8.23.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}
