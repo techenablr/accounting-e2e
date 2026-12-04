@@ -1,4 +1,5 @@
 import { test, expect } from '../../src/fixtures/test';
+import { testEmail } from '../../src/data/email';
 import { SignInPage } from '../../src/pages/auth.pages';
 import { ROUTES } from '../../src/pages/sales.pages';
 
@@ -30,7 +31,7 @@ test.describe('Authentication — sign in', () => {
   test('unknown e-mail is rejected', async ({ page }) => {
     const signIn = new SignInPage(page);
     await signIn.goto();
-    await signIn.signIn('nobody@e2e.kompta.test', 'Whatever!123');
+    await signIn.signIn(testEmail('nobody'), 'Whatever!123');
 
     await expect(signIn.alert).toBeVisible();
   });

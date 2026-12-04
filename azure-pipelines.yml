@@ -1,0 +1,241 @@
+# =============================================================================
+# Kompta - isolated end-to-end test pipeline
+# =============================================================================
+# Runs the Playwright suite against freshly built frontend and middleware
+# containers. Secondary GitHub repositories are checked out at main; Azure
+# DevOps does not support repository-resource triggers for GitHub repositories,
+# so the nightly schedule validates their latest main branches.
+# =============================================================================
+
+parameters:
+  - name: suite
+    displayName: Test suite
+    type: string
+    default: auto
+    values:
+      - auto
+      - critical
+      - full
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+schedules:
+  - cron: '0 8 * * *'
+    displayName: Nightly full E2E suite
+    branches:
+      include:
+        - main
+    always: true
+
+resources:
+  repositories:
+    - repository: frontendRepo
+      type: github
+      name: techenablr/accounting-frontend
+      endpoint: techenablr
+      ref: refs/heads/main
+
+    - repository: middlewareRepo
+      type: github
+      name: techenablr/accounting-middleware
+      endpoint: techenablr
+      ref: refs/heads/main
+
+pool:
+  name: aalinux
+
+variables:
+  E2E_DIR: $(Pipeline.Workspace)/s/accounting-e2e
+  FRONTEND_DIR: $(Pipeline.Workspace)/s/accounting-frontend
+  MIDDLEWARE_DIR: $(Pipeline.Workspace)/s/accounting-middleware
+  RUN_DIR: $(Agent.TempDirectory)/accounting-e2e-$(Build.BuildId)
+  COMPOSE_PROJECT_NAME: accounting-e2e
+  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.2-noble
+
+stages:
+  - stage: Test
+    displayName: Build stack and run E2E tests
+    jobs:
+      - job: Playwright
+        displayName: Playwright on Chromium and Firefox
+        timeoutInMinutes: 120
+        workspace:
+          clean: outputs
+        steps:
+          - checkout: self
+            displayName: Checkout accounting-e2e
+            clean: true
+            fetchDepth: 1
+            path: s/accounting-e2e
+
+          - checkout: frontendRepo
+            displayName: Checkout accounting-frontend
+            clean: true
+            fetchDepth: 1
+            path: s/accounting-frontend
+
+          - checkout: middlewareRepo
+            displayName: Checkout accounting-middleware
+            clean: true
+            fetchDepth: 1
+            path: s/accounting-middleware
+
+          - bash: |
+              set -euo pipefail
+
+              requested='${{ parameters.suite }}'
+              resolved="$requested"
+
+              if [ "$requested" = 'auto' ]; then
+                if [ "$(Build.Reason)" = 'Schedule' ]; then
+                  resolved='full'
+                else
+                  resolved='critical'
+                fi
+              fi
+
+              echo "Resolved Playwright suite: $resolved"
+              echo "##vso[task.setvariable variable=ResolvedSuite]$resolved"
+              echo "##vso[build.addbuildtag]suite-$resolved"
+            displayName: Resolve test suite
+
+          - bash: |
+              set -euo pipefail
+
+              mkdir -p \
+                "$(RUN_DIR)/work/playwright-report" \
+                "$(RUN_DIR)/work/test-results" \
+                "$(RUN_DIR)/compose-logs"
+
+              docker version
+              docker compose version
+              docker pull "$(PLAYWRIGHT_IMAGE)"
+
+              docker compose \
+                -f "$(E2E_DIR)/docker/compose.e2e.yml" \
+                down --volumes --remove-orphans
+            displayName: Prepare Docker environment
+            env:
+              FRONTEND_REPO: $(FRONTEND_DIR)
+              MIDDLEWARE_REPO: $(MIDDLEWARE_DIR)
+              COMPOSE_PROJECT_NAME: $(COMPOSE_PROJECT_NAME)
+
+          - bash: |
+              set -euo pipefail
+
+              docker compose \
+                -f "$(E2E_DIR)/docker/compose.e2e.yml" \
+                up -d --build --wait
+            displayName: Build and start isolated E2E stack
+            env:
+              FRONTEND_REPO: $(FRONTEND_DIR)
+              MIDDLEWARE_REPO: $(MIDDLEWARE_DIR)
+              COMPOSE_PROJECT_NAME: $(COMPOSE_PROJECT_NAME)
+
+          - bash: |
+              set -euo pipefail
+
+              docker run --rm \
+                --network host \
+                --ipc host \
+                --volume "$(E2E_DIR):/source:ro" \
+                --volume "$(RUN_DIR):/run" \
+                --workdir /run/work \
+                --env CI=true \
+                --env E2E_SUITE="$(ResolvedSuite)" \
+                --env PLAYWRIGHT_JUNIT_OUTPUT_FILE=/run/work/test-results/junit.xml \
+                --env PLAYWRIGHT_HTML_OUTPUT_DIR=/run/work/playwright-report \
+                "$(PLAYWRIGHT_IMAGE)" \
+                bash -lc '
+                  set -euo pipefail
+                  cp -a /source/. /run/work/
+                  npm ci
+                  npm run lint
+                  npm run typecheck
+                  npm run test:suite -- "$E2E_SUITE" --add-reporter=junit
+                '
+            displayName: Lint, typecheck, and run Playwright
+
+          - bash: |
+              set +e
+
+              docker compose \
+                -f "$(E2E_DIR)/docker/compose.e2e.yml" \
+                ps --all > "$(RUN_DIR)/compose-logs/compose-ps.txt" 2>&1
+
+              docker compose \
+                -f "$(E2E_DIR)/docker/compose.e2e.yml" \
+                logs --no-color --timestamps > "$(RUN_DIR)/compose-logs/compose.log" 2>&1
+
+              exit 0
+            displayName: Capture Docker diagnostics
+            condition: always()
+            env:
+              FRONTEND_REPO: $(FRONTEND_DIR)
+              MIDDLEWARE_REPO: $(MIDDLEWARE_DIR)
+              COMPOSE_PROJECT_NAME: $(COMPOSE_PROJECT_NAME)
+
+          - task: PublishTestResults@2
+            displayName: Publish Playwright test results
+            condition: always()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: junit.xml
+              searchFolder: '$(RUN_DIR)/work/test-results'
+              testRunTitle: 'Kompta E2E - $(ResolvedSuite)'
+              failTaskOnFailedTests: false
+              failTaskOnMissingResultsFile: false
+              publishRunAttachments: true
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish Playwright HTML report
+            condition: always()
+            inputs:
+              targetPath: '$(RUN_DIR)/work/playwright-report'
+              artifact: playwright-report
+              publishLocation: pipeline
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish Playwright diagnostics
+            condition: always()
+            inputs:
+              targetPath: '$(RUN_DIR)/work/test-results'
+              artifact: playwright-test-results
+              publishLocation: pipeline
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish Docker diagnostics
+            condition: always()
+            inputs:
+              targetPath: '$(RUN_DIR)/compose-logs'
+              artifact: docker-compose-logs
+              publishLocation: pipeline
+
+          - bash: |
+              set +e
+
+              docker compose \
+                -f "$(E2E_DIR)/docker/compose.e2e.yml" \
+                down --volumes --remove-orphans
+
+              docker run --rm \
+                --volume "$(RUN_DIR):/run" \
+                "$(PLAYWRIGHT_IMAGE)" \
+                bash -lc 'rm -rf /run/* /run/.[!.]* /run/..?*'
+
+              rmdir "$(RUN_DIR)" 2>/dev/null || true
+              exit 0
+            displayName: Stop stack and clean temporary files
+            condition: always()
+            env:
+              FRONTEND_REPO: $(FRONTEND_DIR)
+              MIDDLEWARE_REPO: $(MIDDLEWARE_DIR)
+              COMPOSE_PROJECT_NAME: $(COMPOSE_PROJECT_NAME)

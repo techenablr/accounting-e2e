@@ -1,5 +1,6 @@
 import { ApiClient } from './api-client';
 import { faker, uid } from '../data/unique';
+import { testEmail } from '../data/email';
 
 export interface Contact {
   id: string;
@@ -59,7 +60,7 @@ export function contactData(overrides: Partial<{ firstName: string; lastName: st
   return {
     firstName,
     lastName,
-    email: overrides.email ?? `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z0-9.-]/g, '') + '@e2e.kompta.test',
+    email: overrides.email ?? testEmail(`${firstName}.${lastName}`),
   };
 }
 

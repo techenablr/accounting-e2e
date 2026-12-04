@@ -70,7 +70,7 @@ services:
       PaymentGatewayConfig__PawaPay__Enabled: "false"
       PaymentGatewayConfig__PawaPay__ApiToken: ""
       ResendSettings__ApiKey: ""
-      ResendSettings__FromEmail: "e2e@example.invalid"
+      ResendSettings__FromEmail: "e2e@zoriirkoo.resend.app"
       ResendSettings__FromName: "Kompta E2E"
       FneCiSettings__BaseUrl: "http://127.0.0.1:9/"
       FneCiSettings__ApiToken: ""

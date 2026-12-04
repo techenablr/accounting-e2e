@@ -1,5 +1,6 @@
 import { test, expect } from '../../src/fixtures/test';
 import { companyName } from '../../src/data/unique';
+import { testEmail } from '../../src/data/email';
 import { ROUTES } from '../../src/pages/sales.pages';
 
 test.describe('Expenses — vendors & classification rules', () => {
@@ -10,7 +11,7 @@ test.describe('Expenses — vendors & classification rules', () => {
 
     await appPage.getByRole('button', { name: 'Ajouter', exact: true }).click();
     await appPage.getByRole('textbox', { name: 'Entreprise', exact: true }).fill(name);
-    await appPage.getByRole('textbox', { name: 'Email', exact: true }).first().fill('compta@fournisseur.e2e.kompta.test');
+    await appPage.getByRole('textbox', { name: 'Email', exact: true }).first().fill(testEmail('compta.fournisseur'));
     await appPage.getByRole('button', { name: 'Créer', exact: true }).click();
 
     await expect(appPage.getByRole('link', { name: new RegExp(name) })).toBeVisible();
