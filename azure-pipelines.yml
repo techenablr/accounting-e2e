@@ -50,7 +50,7 @@ resources:
       ref: refs/heads/main
 
 pool:
-  name: aalinux
+  name: Default
 
 variables:
   E2E_DIR: $(Pipeline.Workspace)/s/accounting-e2e
