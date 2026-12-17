@@ -223,12 +223,23 @@ export class ExpensesPage extends AppShell {
     return this.page.getByRole('button', { name: `Afficher le résumé de la dépense ${description}` });
   }
 
-  async createManual(e: { amount: number; description: string; paymentType?: string; source?: string; category?: string }): Promise<void> {
+  async createManual(e: {
+    amount: number;
+    description: string;
+    paymentType?: string;
+    source?: string;
+    category?: string;
+    recordPayment?: boolean;
+  }): Promise<void> {
     await this.page.getByRole('button', { name: 'Enregistrer une dépense' }).click();
     await this.page.getByRole('button', { name: 'Formulaire de dépense' }).click();
     await this.page.getByRole('textbox', { name: 'Montant total' }).fill(String(e.amount));
-    await this.selectOption('Type de paiement', e.paymentType ?? 'Espèces');
-    await this.selectOption('Source du paiement', e.source ?? 'Caisse par défaut');
+    if (e.recordPayment ?? true) {
+      // The payment amount and date are prefilled from the total and operation date.
+      await this.page.getByRole('switch', { name: 'Enregistrer un paiement' }).click();
+      await this.selectOption('Type de paiement', e.paymentType ?? 'Espèces');
+      await this.selectOption('Source du paiement', e.source ?? 'Caisse par défaut');
+    }
     await this.selectOption('Catégorie / type', new RegExp(`^${e.category ?? 'Fournitures de bureau'} `));
     await this.page.getByRole('textbox', { name: 'Description générale' }).fill(e.description);
     await this.page.getByRole('button', { name: 'Enregistrer la dépense' }).click();

@@ -45,7 +45,7 @@ export interface TestAccount {
   planId: number;
 }
 
-export const ALL_FEATURES = ['sales', 'expense', 'accounting', 'reconciliation', 'ai_assistant'];
+export const ALL_FEATURES = ['sales', 'expense', 'accounting', 'reconciliation', 'ai_assistant', 'invoice_reminder_automation'];
 
 export async function login(api: ApiClient, email: string, password: string): Promise<AuthenticationResponse> {
   return api.post<AuthenticationResponse>('Auth/Login', { userName: email, password });
