@@ -12,10 +12,26 @@ export default tseslint.config(
     rules: {
       ...playwright.configs['flat/recommended'].rules,
       'playwright/expect-expect': ['warn', { assertFunctionNames: ['expect*', '*.expect*'] }],
+      // Environment-dependent suites skip themselves with `test.skip(condition, reason)`.
+      'playwright/no-skipped-test': ['warn', { allowConditional: true }],
     },
   },
   {
     files: ['scripts/**/*.mjs', 'suites.config.mjs'],
     languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+  },
+  {
+    files: ['docker/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
+        fetch: 'readonly',
+        AbortSignal: 'readonly',
+      },
+    },
   },
 );

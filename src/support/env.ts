@@ -18,4 +18,11 @@ export const env = {
   },
   userPassword: read('E2E_USER_PASSWORD', 'E2e!Passw0rd'),
   planName: read('E2E_PLAN_NAME', 'E2E Tout inclus'),
+  /** Fake PawaPay of the isolated stack (docker/fake-pawapay), reachable from the host. */
+  fakePawaPayUrl: read('E2E_FAKE_PAWAPAY_URL', 'http://localhost:4310').replace(/\/$/, ''),
+  /**
+   * Subscription payment tests need the stack's mock providers (Mock card provider + fake PawaPay).
+   * Set to `false` when targeting an environment with real providers.
+   */
+  mockPayments: read('E2E_MOCK_PAYMENTS', 'true').toLowerCase() !== 'false',
 };

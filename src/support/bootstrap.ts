@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ApiClient } from '../api/api-client';
-import { ensureFreePlan, ensurePlatformAdmin } from '../api/auth';
+import { ensureFreePlan, ensurePlan, ensurePlatformAdmin } from '../api/auth';
+import { PAID_PLANS, PlanRef } from '../api/subscriptions';
 
 export interface BootstrapState {
   planId: number;
+  /** Paid monthly XOF plans for the subscription payment tests (see PAID_PLANS). */
+  paidPlans: Record<keyof typeof PAID_PLANS, PlanRef>;
   createdAt: string;
 }
 
@@ -28,14 +31,24 @@ export async function waitForApi(api: ApiClient, timeoutMs = 120_000): Promise<v
   throw new Error(`API not reachable within ${timeoutMs}ms (${lastError}). Is the stack running? → npm run stack:up`);
 }
 
-/** Idempotent environment bootstrap: platform admin + free all-features plan. */
+/** Idempotent environment bootstrap: platform admin, free all-features plan and the paid test plans. */
 export async function runBootstrap(): Promise<BootstrapState> {
   const api = await ApiClient.create();
   try {
     await waitForApi(api);
     const admin = await ensurePlatformAdmin(api);
-    const plan = await ensureFreePlan(api.withToken(() => admin.jwToken));
-    const state: BootstrapState = { planId: plan.id, createdAt: new Date().toISOString() };
+    const adminApi = api.withToken(() => admin.jwToken);
+    const plan = await ensureFreePlan(adminApi);
+    const billing = await ensurePlan(adminApi, PAID_PLANS.billing);
+    const management = await ensurePlan(adminApi, PAID_PLANS.management);
+    const state: BootstrapState = {
+      planId: plan.id,
+      paidPlans: {
+        billing: { id: billing.id, name: billing.name, price: billing.price },
+        management: { id: management.id, name: management.name, price: management.price },
+      },
+      createdAt: new Date().toISOString(),
+    };
     fs.mkdirSync(AUTH_DIR, { recursive: true });
     fs.writeFileSync(BOOTSTRAP_FILE, JSON.stringify(state, null, 2));
     return state;
@@ -46,7 +59,9 @@ export async function runBootstrap(): Promise<BootstrapState> {
 
 export async function readBootstrap(): Promise<BootstrapState> {
   if (fs.existsSync(BOOTSTRAP_FILE)) {
-    return JSON.parse(fs.readFileSync(BOOTSTRAP_FILE, 'utf8')) as BootstrapState;
+    const state = JSON.parse(fs.readFileSync(BOOTSTRAP_FILE, 'utf8')) as Partial<BootstrapState>;
+    // Files written before the paid plans existed are refreshed.
+    if (state.paidPlans) return state as BootstrapState;
   }
   return runBootstrap();
 }

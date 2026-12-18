@@ -6,7 +6,6 @@ test.describe('Platform (super) admin', () => {
   // A single shared platform-admin user can only hold one live session (security stamp rotation):
   // run serially and in one browser project only.
   test.describe.configure({ mode: 'serial' });
-  // eslint-disable-next-line playwright/no-skipped-test -- conditional skip by browser, intentional
   test.skip(({ browserName }) => browserName !== 'chromium', 'Shared platform-admin session — Chromium only');
 
   test.beforeEach(async ({ page }) => {

@@ -47,6 +47,14 @@ export interface TestAccount {
 
 export const ALL_FEATURES = ['sales', 'expense', 'accounting', 'reconciliation', 'ai_assistant', 'invoice_reminder_automation'];
 
+export interface PlanSpec {
+  name: string;
+  description: string;
+  price: number;
+  features: string[];
+  tenantType?: TenantType;
+}
+
 export async function login(api: ApiClient, email: string, password: string): Promise<AuthenticationResponse> {
   return api.post<AuthenticationResponse>('Auth/Login', { userName: email, password });
 }
@@ -68,21 +76,32 @@ export async function ensurePlatformAdmin(api: ApiClient): Promise<Authenticatio
 
 /** Ensures a free, all-features subscription plan exists for the given tenant type and returns its id. */
 export async function ensureFreePlan(adminApi: ApiClient, tenantType: TenantType = 'REGULAR_BUSINESS'): Promise<PlanItem> {
-  const name = `${env.planName}${tenantType === 'REGULAR_BUSINESS' ? '' : ' Cabinet'}`;
+  return ensurePlan(adminApi, {
+    name: `${env.planName}${tenantType === 'REGULAR_BUSINESS' ? '' : ' Cabinet'}`,
+    description: 'Plan gratuit utilisé par les tests E2E (toutes fonctionnalités).',
+    price: 0,
+    features: ALL_FEATURES,
+    tenantType,
+  });
+}
+
+/** Idempotently creates a monthly XOF plan through the platform-admin API (reused when it already exists). */
+export async function ensurePlan(adminApi: ApiClient, spec: PlanSpec): Promise<PlanItem> {
+  const tenantType = spec.tenantType ?? 'REGULAR_BUSINESS';
   const plans = await adminApi.get<PlanItem[]>('platformadmin/plans', { includeDisabled: true });
-  const existing = plans.find((p) => p.name === name && p.tenantType === tenantType && !p.isDisabled);
+  const existing = plans.find((p) => p.name === spec.name && p.tenantType === tenantType && !p.isDisabled);
   if (existing) return existing;
 
   return adminApi.post<PlanItem>('platformadmin/plans', {
-    name,
-    description: 'Plan gratuit utilisé par les tests E2E (toutes fonctionnalités).',
+    name: spec.name,
+    description: spec.description,
     planDetails: null,
     trialPeriodDays: null,
-    price: 0,
+    price: spec.price,
     currency: 'XOF',
     billingCycle: 'Monthly',
     tenantType,
-    features: ALL_FEATURES,
+    features: spec.features,
     isDisabled: false,
     availableToTenantId: null,
   });
@@ -122,14 +141,30 @@ export const DEFAULT_BUSINESS_PROFILE = {
   accountantSituation: 'Non, je fais tout moi-même.',
 };
 
+/** Sign-up → OTP (read from DB) → activation. Returns the session of the new owner, before any subscription. */
+export async function activateAccount(api: ApiClient, account: TestAccount): Promise<AuthenticationResponse> {
+  await signUp(api, account);
+  const otp = await readLatestOtp(account.email);
+  return api.post<AuthenticationResponse>('Auth/ActivateTenantWithOtp', { email: account.email, otp });
+}
+
+/** The onboarding ("more-info") step, through the API. */
+export async function completeProfile(authed: ApiClient, account: TestAccount): Promise<void> {
+  await authed.patch('Account/CompleteAccountProfile', {
+    ...DEFAULT_BUSINESS_PROFILE,
+    legalName: account.organizationName,
+    ...(account.tenantType === 'ACCOUNTING_ORGANIZATION'
+      ? { jobTitle: 'Comptable', accountingOrganizationType: 'cabinet', accountantCountRange: '1-5', managedCompaniesRange: '1-10' }
+      : {}),
+  });
+}
+
 /**
  * Full API onboarding identical to the UI journey:
  * sign-up → OTP (read from DB) → activate → subscribe to the free plan → complete profile → login.
  */
 export async function provisionTenant(api: ApiClient, account: TestAccount): Promise<AuthenticationResponse> {
-  await signUp(api, account);
-  const otp = await readLatestOtp(account.email);
-  const activated = await api.post<AuthenticationResponse>('Auth/ActivateTenantWithOtp', { email: account.email, otp });
+  const activated = await activateAccount(api, account);
 
   const authed = api.withToken(() => activated.jwToken);
   await authed.post('Subscription/PayForNewSubscription', {
@@ -141,13 +176,7 @@ export async function provisionTenant(api: ApiClient, account: TestAccount): Pro
     paymentMethod: 'Card',
   });
 
-  await authed.patch('Account/CompleteAccountProfile', {
-    ...DEFAULT_BUSINESS_PROFILE,
-    legalName: account.organizationName,
-    ...(account.tenantType === 'ACCOUNTING_ORGANIZATION'
-      ? { jobTitle: 'Comptable', accountingOrganizationType: 'cabinet', accountantCountRange: '1-5', managedCompaniesRange: '1-10' }
-      : {}),
-  });
+  await completeProfile(authed, account);
 
   // Fresh login so the JWT carries the subscription feature claims.
   return login(api, account.email, account.password);

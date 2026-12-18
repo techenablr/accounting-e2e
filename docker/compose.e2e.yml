@@ -11,10 +11,12 @@
 #   4300  — Angular SPA (nginx) which also proxies /api → backend
 #   5350  — .NET API direct (debug only)
 #   55432 — PostgreSQL (used by the test harness to read sign-up OTP codes)
+#   4310  — fake PawaPay payment page (the browser is redirected there for Mobile Money)
 #
-# All external integrations are mocked or disabled: payments (Mock provider),
-# PawaPay, e-mail (Resend without API key → send fails silently, OTP stays in DB),
-# FNE, GenAI workers; Azure Storage is served by Azurite.
+# All external integrations are mocked or disabled: card payments (Mock provider),
+# Mobile Money (fake PawaPay server in ./fake-pawapay), e-mail (Resend without API
+# key → send fails silently, OTP stays in DB), FNE, GenAI workers; Azure Storage is
+# served by Azurite.
 # The values below are TEST-ONLY throw-away values, never reuse them elsewhere.
 # =============================================================================
 
@@ -43,6 +45,25 @@ services:
     tmpfs:
       - /data
 
+  # Fake PawaPay: the backend calls it as the PawaPay API, the browser lands on its
+  # payment page where the test chooses "Payer" or "Simuler un échec".
+  pawapay:
+    image: node:22-alpine
+    command: ["node", "/app/server.mjs"]
+    volumes:
+      - ./fake-pawapay:/app:ro
+    environment:
+      PORT: "8080"
+      PUBLIC_URL: "http://localhost:${E2E_PAWAPAY_PORT:-4310}"
+      CALLBACK_URL: "http://backend:8080/api/v1/Webhook/PawaPay"
+    ports:
+      - "${E2E_PAWAPAY_PORT:-4310}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   backend:
     build:
       context: ${MIDDLEWARE_REPO:-../../../source/repos/accounting-middleware}/Accounting
@@ -67,8 +88,11 @@ services:
       PaymentGatewayConfig__Stripe__PublishableKey: ""
       PaymentGatewayConfig__Stripe__WebhookSecret: ""
       PaymentGatewayConfig__Stripe__CallbackUrl: "http://localhost:4300"
-      PaymentGatewayConfig__PawaPay__Enabled: "false"
-      PaymentGatewayConfig__PawaPay__ApiToken: ""
+      PaymentGatewayConfig__PawaPay__Enabled: "true"
+      PaymentGatewayConfig__PawaPay__BaseUrl: "http://pawapay:8080"
+      PaymentGatewayConfig__PawaPay__ApiToken: "e2e-fake-pawapay-token"
+      PaymentGatewayConfig__PawaPay__CallbackUrl: "http://backend:8080/api/v1/Webhook/PawaPay"
+      PaymentGatewayConfig__PawaPay__FrontendReturnUrl: "http://localhost:${E2E_WEB_PORT:-4300}/thankyouforpayment"
       ResendSettings__ApiKey: ""
       ResendSettings__FromEmail: "e2e@zoriirkoo.resend.app"
       ResendSettings__FromName: "Kompta E2E"
@@ -86,6 +110,8 @@ services:
         condition: service_healthy
       azurite:
         condition: service_started
+      pawapay:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && grep -q Healthy <&3'"]
       interval: 5s

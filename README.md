@@ -39,9 +39,9 @@ Suites can also exclude tags (`grepInvert`) — e.g. a `nightly` suite that skip
 
 ### Current `@critical` coverage
 
-Sign-in, protected-route redirect, sign-up (OTP + onboarding), create customer, create product,
-create quote (multi-line totals), create invoice, quote → invoice conversion, invoice PDF download,
-full payment → "Payé", dashboard revenue KPIs, manual expense.
+Sign-in, protected-route redirect, sign-up (OTP + onboarding), paid-plan sign-up paid by Mobile Money,
+create customer, create product, create quote (multi-line totals), create invoice, quote → invoice
+conversion, invoice PDF download, full payment → "Payé", dashboard revenue KPIs, manual expense.
 
 ## Browsers
 
@@ -61,10 +61,11 @@ repositories** and never touches the `accounting-infra` stack:
 | backend    | 5350      | direct API access (debug)                                             |
 | postgres   | 55432     | `pgvector/pgvector:pg16` on tmpfs → **fresh database on every `up`**  |
 | azurite    | —         | Azure Blob Storage emulator                                           |
+| pawapay    | 4310      | fake PawaPay API + payment page (`docker/fake-pawapay/server.mjs`)    |
 
-All external integrations are mocked/disabled: payments (`Mock` provider), PawaPay, e-mail (no
-Resend key — the OTP is still persisted), FNE, GenAI workers. Every credential in the compose file is
-a throw-away test value.
+All external integrations are mocked/disabled: card payments (`Mock` provider), Mobile Money (fake
+PawaPay), e-mail (no Resend key — the OTP is still persisted), FNE, GenAI workers. Every credential in
+the compose file is a throw-away test value.
 
 Repository locations default to `../../accounting-frontend` and `../../../source/repos/accounting-middleware`
 (relative to `docker/`); override with `FRONTEND_REPO` / `MIDDLEWARE_REPO` env vars.
@@ -79,8 +80,9 @@ To target another environment, change `BASE_URL`, `API_URL` and `E2E_IDENTITY_DB
 ## How test data works
 
 * **Global setup** (`tests/setup/global.setup.ts`) — on a fresh DB it creates the platform (super)
-  admin through `/PlatformSetup/Create` and a free, all-features plan (`E2E Tout inclus`) through
-  the platform-admin API. Idempotent: reuses them if they exist.
+  admin through `/PlatformSetup/Create`, a free, all-features plan (`E2E Tout inclus`) and two paid
+  monthly XOF plans (`E2E Facturation` 10 000 XOF — sales; `E2E Gestion` 20 000 XOF — sales + expenses)
+  through the platform-admin API. Idempotent: reuses them if they exist.
 * **One tenant per worker** — each Playwright worker signs up its own tenant through the real API
   flow (sign-up → OTP → activation → free subscription → profile completion). The OTP is read from
   the Identity database (`identity.user_otps`), since no e-mail is sent in E2E.
@@ -94,17 +96,41 @@ To target another environment, change `BASE_URL`, `API_URL` and `E2E_IDENTITY_DB
 * Business data is created per test through the API (`src/api/sales.ts`) with unique names, so tests
   never depend on each other.
 
+## Subscription payments
+
+`tests/billing/` covers paid-plan sign-up and plan changes against the stack's mock providers:
+
+* **Mobile Money** goes through the real backend flow and the fake PawaPay. The browser is
+  redirected to its payment page (`http://localhost:4310/pay/<depositId>`), where the test clicks
+  **Payer** or **Simuler un échec**. The fake then sends the deposit callback to the backend and
+  redirects back to the app, like PawaPay does. API-only setup uses
+  `POST /e2e/deposits/<depositId>` (`settleFakePawaPayDeposit`, `provisionPaidTenant` in
+  `src/api/subscriptions.ts`).
+* **Card** uses the backend `Mock` provider: it has no hosted page and sends no webhook, so card
+  payments are never confirmed. Its plan-change quote is always 0, so an upgrade between paid plans
+  is applied on "Confirmer le changement", without a payment page. Every Stripe invoice it reports is
+  10 000 XOF due, which is why `E2E Facturation` costs 10 000 XOF.
+* Covered: paid sign-up → dashboard; a failed first payment → onboarding → Plan & Billing → single
+  "Réessayer le paiement" → paid, back on Plan & Billing; a failed first payment → another plan
+  (restart); an upgrade unlocking the new features without a reload, persisting, with the lower tier
+  offered as a downgrade.
+* Not covered (needs real Stripe): Checkout pages and webhooks, Stripe-specific invoice states (e.g.
+  a first invoice still in draft), renewals.
+* The suite skips these tests when `E2E_MOCK_PAYMENTS=false` (e.g. when targeting an environment with
+  real providers).
+
 ## Layout
 
 ```
 docker/compose.e2e.yml   isolated stack
+docker/fake-pawapay/     fake PawaPay API + payment page (Mobile Money)
 suites.config.mjs        suite registry (run types)
 scripts/run-suite.mjs    `npm run test:suite -- <name>`
-src/api/                 typed API client, provisioning (auth.ts) and data seeders (sales.ts)
+src/api/                 typed API client, provisioning (auth.ts, subscriptions.ts) and data seeders (sales.ts)
 src/fixtures/test.ts     custom `test` with workerAccount / appPage / api / createTenant / signInAs
-src/pages/               page objects (auth, sales, expenses, dashboard…)
+src/pages/               page objects (auth, billing, sales, expenses, dashboard…)
 src/support/             env, OTP reader, bootstrap
-tests/                   specs grouped by area (auth, sales, expenses, accounting, settings, …)
+tests/                   specs grouped by area (auth, billing, sales, expenses, accounting, settings, …)
 ```
 
 ## Writing tests
