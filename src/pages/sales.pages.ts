@@ -11,6 +11,7 @@ export const ROUTES = {
   tva: '/operations/gestiondesventes/tva',
   expenses: '/operations/expenses',
   expenseRules: '/operations/expenses/regles',
+  expenseValidation: '/operations/expenses/validation',
   vendors: '/operations/vendor',
   chartOfAccounts: '/accounting/chartofaccounts',
   settings: '/parametres',
@@ -243,6 +244,66 @@ export class ExpensesPage extends AppShell {
     await this.selectOption('Catégorie / type', new RegExp(`^${e.category ?? 'Fournitures de bureau'} `));
     await this.page.getByRole('textbox', { name: 'Description générale' }).fill(e.description);
     await this.page.getByRole('button', { name: 'Enregistrer la dépense' }).click();
+  }
+
+  async openSummary(description: string): Promise<void> {
+    await this.row(description).click();
+    await expect(this.page.getByText('Pièces justificatives', { exact: true })).toBeVisible();
+  }
+}
+
+/** Minimal valid PDF accepted by the expense evidence upload. */
+export function evidencePdf(name: string) {
+  return { name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') };
+}
+
+/**
+ * Evidence block shared by the expense summary drawer and the validation panel: both expose a hidden
+ * file input (`evidence-input`), an "Ajouter des justificatifs" button and per-file delete buttons.
+ */
+export class ExpenseEvidence extends AppShell {
+  readonly addButton = this.page.getByRole('button', { name: 'Ajouter des justificatifs' });
+
+  async upload(name: string): Promise<void> {
+    await this.page.getByTestId('evidence-input').setInputFiles(evidencePdf(name));
+    await this.expectToast('Le justificatif a été ajouté');
+  }
+
+  file(name: string): Locator {
+    return this.page.getByText(name, { exact: true });
+  }
+
+  deleteButton(name: string): Locator {
+    return this.page.getByRole('button', { name: `Supprimer le justificatif ${name}` });
+  }
+
+  async delete(name: string): Promise<void> {
+    await this.deleteButton(name).click();
+    await this.page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
+    await this.expectToast('Le justificatif a été supprimé');
+  }
+}
+
+export class ExpenseValidationPage extends AppShell {
+  async goto(): Promise<void> {
+    await this.page.goto(ROUTES.expenseValidation);
+    await expect(this.page.getByTestId('view-table')).toBeVisible();
+  }
+
+  row(description: string): Locator {
+    return this.page.getByRole('button', { name: `Afficher la dépense ${description}` });
+  }
+
+  async expand(description: string): Promise<void> {
+    await this.row(description).click();
+    await expect(this.page.getByTestId('evidence-section')).toBeVisible();
+  }
+
+  async validate(): Promise<void> {
+    const button = this.page.getByTestId('validate-button');
+    await expect(button).toBeEnabled();
+    await button.click();
+    await this.expectToast('La dépense a été validée');
   }
 }
 

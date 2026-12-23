@@ -45,6 +45,21 @@ services:
     tmpfs:
       - /data
 
+  # Azurite starts empty: create the container the backend stores uploads in (expense evidence…).
+  azurite-init:
+    image: node:22-alpine
+    command: ["node", "/app/create-container.mjs"]
+    volumes:
+      - ./azurite-init:/app:ro
+    environment:
+      AZURITE_BLOB_ENDPOINT: "http://azurite:10000"
+      # Azurite well-known development account (public emulator key, not a secret)
+      AZURITE_KEY: "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
+      CONTAINER_NAME: "public-assets"
+    depends_on:
+      azurite:
+        condition: service_started
+
   # Fake PawaPay: the backend calls it as the PawaPay API, the browser lands on its
   # payment page where the test chooses "Payer" or "Simuler un échec".
   pawapay:
@@ -110,6 +125,8 @@ services:
         condition: service_healthy
       azurite:
         condition: service_started
+      azurite-init:
+        condition: service_completed_successfully
       pawapay:
         condition: service_healthy
     healthcheck:

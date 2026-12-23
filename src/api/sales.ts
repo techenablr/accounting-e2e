@@ -183,7 +183,7 @@ export async function payInvoice(api: ApiClient, invoice: Invoice, customer: Con
 
 export async function createExpense(
   api: ApiClient,
-  overrides: Partial<{ amount: number; description: string; expenseTypeCode: string }> = {},
+  overrides: Partial<{ amount: number; description: string; expenseTypeCode: string; syscohadaCode: string }> = {},
 ): Promise<Expense> {
   const amount = overrides.amount ?? 25_000;
   const description = overrides.description ?? `Dépense ${uid(6)}`;
@@ -201,6 +201,8 @@ export async function createExpense(
     'lines[0].expenseTypeCode': overrides.expenseTypeCode ?? 'fournitures_de_bureau',
     'lines[0].description': description,
     'lines[0].amount': String(amount),
+    // A SYSCOHADA account lets validation propose a complete entry without the accountant picking one.
+    ...(overrides.syscohadaCode ? { 'lines[0].syscohadaCode': overrides.syscohadaCode } : {}),
   });
   const result = body as { success?: boolean; data: Expense; errors?: unknown };
   if (status >= 400 || !result?.success) throw new Error(`CreateExpense failed (${status}): ${JSON.stringify(body)}`);
