@@ -191,11 +191,12 @@ export class InvoiceSummaryPage extends AppShell {
 
   readonly heading = this.page.getByRole('heading', { name: /^Facture / });
 
-  async registerPayment(amount?: number): Promise<void> {
+  async registerPayment(amount?: number, source = 'Caisse par défaut'): Promise<void> {
     await this.page.getByRole('button', { name: 'Enregistrer un paiement' }).click();
     const amountInput = this.page.getByRole('spinbutton', { name: 'Montant' });
     await expect(amountInput).toBeVisible();
     if (amount !== undefined) await amountInput.fill(String(amount));
+    await this.selectOption('Source du paiement', source);
     await this.page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   }
 

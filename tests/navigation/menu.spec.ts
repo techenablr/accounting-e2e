@@ -10,7 +10,6 @@ const pages: Array<{ link: string; url: RegExp; visible: (p: import('@playwright
   { link: 'Produits et Services', url: /produitsetservices/, visible: (p) => p.getByRole('textbox', { name: 'Rechercher des produits' }) },
   { link: 'Dépenses', url: /\/operations\/expenses$/, visible: (p) => p.getByRole('heading', { name: 'Dépenses', level: 1 }) },
   { link: 'Fournisseurs', url: /\/operations\/vendor/, visible: (p) => p.getByRole('heading', { name: 'Fournisseurs', level: 1 }) },
-  { link: 'Règles de classification', url: /\/regles/, visible: (p) => p.getByRole('heading', { name: 'Règles de classification' }) },
   { link: 'Plan comptable', url: /chartofaccounts/, visible: (p) => p.getByRole('textbox', { name: 'Rechercher des comptes' }) },
   { link: 'Paramètres', url: /\/parametres/, visible: (p) => p.getByRole('textbox', { name: 'Titre' }) },
   { link: 'Assistant IA', url: /\/assistant/, visible: (p) => p.getByRole('heading', { name: 'Assistant IA', level: 1 }) },

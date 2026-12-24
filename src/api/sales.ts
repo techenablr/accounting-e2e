@@ -176,6 +176,8 @@ export async function payInvoice(api: ApiClient, invoice: Invoice, customer: Con
     paymentReference: null,
     paymentExtReference: null,
     paymentMethod: 0,
+    // Cash receipts are paid into the tenant's default cash account ("Caisse par défaut").
+    paymentSourceCode: '57111',
     status: 0,
     notes: null,
   });

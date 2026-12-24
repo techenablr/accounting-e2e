@@ -113,7 +113,7 @@ test.describe('Invoice reminder automation', () => {
     expect(state.reminders.find((r) => r.kind === 'Automated')?.cancellationReason).toBe('InvoiceDisabled');
 
     // A manual reminder is still possible and never consumes an automated level.
-    await panel.getByRole('button', { name: 'Envoyer une relance maintenant' }).click();
+    await panel.getByRole('button', { name: 'Relancer', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Envoyer', exact: true }).click();
     await expect(panel.getByTestId('reminder-history-item').filter({ hasText: 'Relance manuelle' })).toBeVisible();
     expect((await getReminderState(api, invoice.id)).reminders.filter((r) => r.kind === 'Automated')).toHaveLength(1);
